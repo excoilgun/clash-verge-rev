@@ -10,12 +10,18 @@ use tristr::alias::String;
 #[tauri::command]
 #[specta::specta]
 pub async fn get_runtime_config() -> CmdResult<Option<crate::ipc::YamlMapping>> {
+    let memory_only = Config::clash().await.data_arc().core_log_memory_only();
     Ok(Config::runtime()
         .await
         .latest_arc()
         .config
         .clone()
-        .map(crate::ipc::YamlMapping))
+        .map(|mut config| {
+            if memory_only {
+                config.insert("log-level".into(), "info-memory".into());
+            }
+            crate::ipc::YamlMapping(config)
+        }))
 }
 
 #[tauri::command]

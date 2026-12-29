@@ -151,7 +151,7 @@ pub(super) fn clash_effects(patch: &serde_yaml_ng::Mapping) -> EffectPlan {
     for key in patch.keys() {
         effects.extend(match key.as_str() {
             Some("secret" | "external-controller") => &[Effect::RestartCore][..],
-            Some("allow-lan") => &[Effect::ClashConfig][..],
+            Some("allow-lan" | "log-level") => &[Effect::ClashConfig][..],
             Some("mode") => &[Effect::ClashConfig, Effect::TrayMenu][..],
             _ => {
                 logging!(

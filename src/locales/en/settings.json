@@ -141,13 +141,14 @@
         "tooltips": {
           "networkInterface": "Network Interface",
           "unifiedDelay": "When unified delay is turned on, two delay tests will be performed to eliminate the delay differences between different types of nodes caused by connection handshakes, etc",
-          "logLevel": "This parameter is valid only for kernel log files in the log directory Service folder",
+          "logLevel": "Controls Mihomo core logs. Info (memory only) displays logs without saving core log files and restarts the core when switching to or from this mode.",
           "openUwpTool": "Since Windows 8, UWP apps (such as Microsoft Store) are restricted from directly accessing local host network services, and this tool can be used to bypass this restriction"
         },
         "options": {
           "logLevel": {
             "debug": "Debug",
             "info": "Info",
+            "infoMemory": "Info (memory only)",
             "warning": "Warn",
             "error": "Error",
             "silent": "Silent"

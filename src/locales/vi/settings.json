@@ -148,6 +148,7 @@
           "logLevel": {
             "debug": "Gỡ lỗi",
             "info": "Thông tin",
+            "infoMemory": "Info (chỉ bộ nhớ)",
             "warning": "Cảnh báo",
             "error": "Lỗi",
             "silent": "Im lặng"

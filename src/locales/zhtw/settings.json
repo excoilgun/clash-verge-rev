@@ -141,13 +141,14 @@
         "tooltips": {
           "networkInterface": "網路介面",
           "unifiedDelay": "開啟統一延遲時，會進行兩次延遲測試，以消除連線握手等帶來的不同類型節點的延遲差異",
-          "logLevel": "僅對日誌目錄 Service 資料夾下的內核日誌檔案生效",
+          "logLevel": "控制 Mihomo 核心日誌。Info（僅記憶體）只顯示、不儲存核心日誌檔案；切換進入或退出此模式會重啟核心。",
           "openUwpTool": "Windows 8 開始限制 UWP 應用程式（如Microsoft Store）直接存取本機主機的網路服務，使用此工具可繞過該限制"
         },
         "options": {
           "logLevel": {
             "debug": "Debug",
             "info": "Info",
+            "infoMemory": "Info（僅記憶體）",
             "warning": "Warn",
             "error": "Error",
             "silent": "Silent"

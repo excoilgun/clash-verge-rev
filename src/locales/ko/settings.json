@@ -148,6 +148,7 @@
           "logLevel": {
             "debug": "디버그",
             "info": "정보",
+            "infoMemory": "Info (메모리 전용)",
             "warning": "경고",
             "error": "오류",
             "silent": "무음"

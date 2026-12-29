@@ -148,6 +148,7 @@
           "logLevel": {
             "debug": "Debug",
             "info": "Info",
+            "infoMemory": "Info (somente memória)",
             "warning": "Aviso",
             "error": "Erro",
             "silent": "Silencioso"

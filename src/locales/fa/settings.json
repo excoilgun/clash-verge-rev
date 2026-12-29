@@ -148,6 +148,7 @@
           "logLevel": {
             "debug": "Debug",
             "info": "Info",
+            "infoMemory": "Info (فقط حافظه)",
             "warning": "Warn",
             "error": "Error",
             "silent": "Silent"

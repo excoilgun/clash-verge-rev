@@ -9,7 +9,7 @@ use std::{
     str::FromStr as _,
     sync::{
         OnceLock,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -149,11 +149,13 @@ pub struct LoggerConfig {
     pub max_count: usize,
     pub log_dir: PathBuf,
     pub sidecar_log_dir: PathBuf,
+    pub core_log_memory_only: bool,
 }
 
 pub struct Logger {
     pipeline: OnceLock<Pipeline>,
     sidecar_file_writer: RwLock<Option<FileLogWriter>>,
+    sidecar_file_enabled: AtomicBool,
     log_dir: OnceLock<PathBuf>,
     sidecar_log_dir: OnceLock<PathBuf>,
     log_max_size: AtomicU64,
@@ -167,6 +169,7 @@ impl Logger {
         Self {
             pipeline: OnceLock::new(),
             sidecar_file_writer: RwLock::new(None),
+            sidecar_file_enabled: AtomicBool::new(false),
             log_dir: OnceLock::new(),
             sidecar_log_dir: OnceLock::new(),
             log_max_size: AtomicU64::new(128),
@@ -199,7 +202,7 @@ impl Logger {
     /// the pipeline is owned elsewhere (e.g. a devtools-provided subscriber).
     pub fn init_sidecar(&self, cfg: &LoggerConfig) -> Result<(), LoggerError> {
         self.store_config(cfg);
-        self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
+        self.prepare_sidecar_logging(!cfg.core_log_memory_only)?;
 
         std::panic::set_hook(Box::new(move |info| {
             // This global hook covers panics after logger init; early setup panics are handled separately.
@@ -266,6 +269,23 @@ impl Logger {
         Ok(())
     }
 
+    pub fn prepare_sidecar_logging(&self, enabled: bool) -> Result<(), LoggerError> {
+        if enabled == self.sidecar_file_enabled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        if enabled {
+            self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
+            self.sidecar_file_enabled.store(true, Ordering::Release);
+        } else {
+            let writer = self.sidecar_file_writer.write();
+            self.sidecar_file_enabled.store(false, Ordering::Release);
+            if let Some(writer) = writer.as_ref() {
+                let _ = writer.flush();
+            }
+        }
+        Ok(())
+    }
+
     fn generate_sidecar_builder(&self) -> FileLogWriterBuilder {
         let sidecar_log_dir = self.sidecar_log_dir.get().cloned().unwrap_or_default();
         let log_max_size = self.log_max_size.load(Ordering::SeqCst);
@@ -292,7 +312,8 @@ impl Logger {
         if let Some(pipeline) = self.pipeline.get() {
             pipeline.flush_all();
         }
-        if let Some(writer) = self.sidecar_file_writer.read().as_ref() {
+        let sidecar = self.sidecar_file_writer.read();
+        if self.sidecar_file_enabled.load(Ordering::Acquire) && let Some(writer) = sidecar.as_ref() {
             let _ = writer.flush();
         }
     }
@@ -322,16 +343,57 @@ impl Logger {
         } else {
             return Err(LoggerError::PipelineUnavailable);
         };
-        self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
+        if self.sidecar_file_enabled.load(Ordering::Acquire) {
+            self.ensure_sidecar_writer(self.generate_sidecar_builder())?;
+        }
         Ok(())
     }
 
     pub fn writer_sidecar_log(&self, level: Level, message: &str) {
-        if let Some(writer) = self.sidecar_file_writer.read().as_ref() {
+        let sidecar = self.sidecar_file_writer.read();
+        if self.sidecar_file_enabled.load(Ordering::Acquire) && let Some(writer) = sidecar.as_ref() {
             let mut now = DeferredNow::default();
             let args = format_args!("{}", message);
             let record = Record::builder().args(args).level(level).target("sidecar").build();
             let _ = writer.write(&mut now, &record);
         }
+    }
+}
+
+#[cfg(test)]
+mod memory_only_tests {
+    use super::*;
+
+    #[test]
+    fn sidecar_memory_mode_skips_file_creation_and_later_writes() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::env::temp_dir().join(format!("verge-sidecar-memory-{}", std::process::id()));
+        std::fs::create_dir_all(&root)?;
+        let logger = Logger::new();
+        logger.store_config(&LoggerConfig {
+            level: LevelFilter::Info,
+            max_size_kb: 128,
+            max_count: 8,
+            log_dir: root.clone(),
+            sidecar_log_dir: root.clone(),
+            core_log_memory_only: true,
+        });
+        logger.prepare_sidecar_logging(false)?;
+        logger.writer_sidecar_log(Level::Info, "not persisted");
+        logger.flush_logs();
+        assert_eq!(std::fs::read_dir(&root)?.count(), 0);
+
+        logger.prepare_sidecar_logging(true)?;
+        logger.writer_sidecar_log(Level::Info, "persisted");
+        logger.flush_logs();
+        logger.prepare_sidecar_logging(false)?;
+        let path = root.join("sidecar_latest.log");
+        let before = std::fs::read(&path)?;
+        logger.writer_sidecar_log(Level::Error, "not persisted either");
+        logger.flush_logs();
+        assert_eq!(std::fs::read(&path)?, before);
+        // The underlying buffered writer cannot be stopped; release the test logger first.
+        drop(logger);
+        let _ = std::fs::remove_dir_all(root);
+        Ok(())
     }
 }

@@ -36,7 +36,7 @@ async fn load_optional_item(item: Option<&PrfItem>) -> Option<Arc<ChainItem>> {
 async fn get_config_values(profile_uid: &str) -> ConfigValues {
     let clash = Config::clash().await;
     let clash_arc = clash.latest_arc();
-    let clash_config = clash_arc.0.clone();
+    let clash_config = clash_arc.runtime_mapping();
     drop(clash_arc);
     drop(clash);
 

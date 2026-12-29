@@ -118,6 +118,15 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Clash(_) => DraftTransaction::begin(vec![&clash, &runtime])?,
     };
     let original_runtime = runtime.data_arc();
+    let previous_readiness = manager.current_core_readiness_generation();
+    let changes_core_log_policy = match &patch {
+        Patch::Clash(mapping) => mapping
+            .get("log-level")
+            .and_then(serde_yaml_ng::Value::as_str)
+            .is_some_and(|level| clash.data_arc().core_log_memory_only() != (level == "info-memory")),
+        Patch::Verge { .. } => false,
+    };
+    let mut log_policy_restart_attempted = false;
     let mut snapshots = match &patch {
         Patch::Verge { persist: true, .. } if effects.before_commit.is_empty() && effects.after_commit.is_empty() => {
             capture_verge_file().await?
@@ -134,6 +143,10 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         Patch::Clash(patch) => clash.edit_draft(|draft| draft.patch_config(patch)),
     }
     let result: Result<()> = async {
+        if changes_core_log_policy {
+            clash.latest_arc().save_config().await?;
+            log_policy_restart_attempted = true;
+        }
         for effect in effects.before_commit.iter().copied() {
             let result = Box::pin(ensure_effect(effect, verge_patch, manager, &update)).await;
             if matches!(patch, Patch::Clash(_)) && effect == Effect::TrayMenu {
@@ -146,12 +159,21 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
         match patch {
             Patch::Verge { persist: true, .. } => verge.latest_arc().save_file().await?,
             Patch::Verge { persist: false, .. } => {}
-            Patch::Clash(_) => clash.latest_arc().save_config().await?,
+            Patch::Clash(_) if !changes_core_log_policy => clash.latest_arc().save_config().await?,
+            Patch::Clash(_) => {},
         }
         Ok(())
     }
     .await;
     if let Err(error) = result {
+        let readiness = manager.current_core_readiness_generation();
+        if log_policy_restart_attempted && readiness.is_some() && readiness != previous_readiness {
+            transaction.commit();
+            announce(Refresh::Clash);
+            return Err(error.context(
+                "Core log mode was saved and the new core is ready, but restoring the proxy failed",
+            ));
+        }
         transaction.rollback();
         let runtime_changed = !Arc::ptr_eq(&original_runtime, &runtime.data_arc());
         if runtime_changed {
@@ -160,10 +182,20 @@ pub(super) async fn apply(config_write: &MutexGuard<'_, ()>, patch: Patch<'_>, e
             let runtime_path = crate::utils::dirs::app_home_dir()?.join(crate::constants::files::RUNTIME_CONFIG);
             snapshots.retain(|snapshot| snapshot.path != runtime_path);
         }
-        let error = match restore_files(&snapshots).await {
+        let mut error = match restore_files(&snapshots).await {
             Ok(()) => error,
             Err(rollback_error) => proxy_control::rollback_failure(error, rollback_error),
         };
+        if log_policy_restart_attempted && previous_readiness.is_some() && readiness.is_none() {
+            if let Err(recovery_error) = ensure_restart(manager).await {
+                if manager.current_core_readiness_generation().is_none() {
+                    runtime.discard();
+                }
+                error = proxy_control::rollback_failure(error, recovery_error)
+                    .context("Core log mode change failed and restoring the previous core did not complete");
+            }
+            announce(Refresh::Clash);
+        }
         if runtime_changed && verge_patch.tailscale.is_some() {
             return Err(error.context(
                 "Mihomo loaded the new Tailscale routing settings, but saving did not complete. Check the active routes and retry",

@@ -610,6 +610,7 @@ async fn collect_service_runtime_bundle(config_file: &Path) -> Result<RuntimeBun
     let bin_path = dirs::clash_core_path(&clash_core)?;
     let plan = collect_runtime_bundle(config_file).await?;
     Ok(RuntimeBundle {
+        core_log_memory_only: Config::clash().await.latest_arc().core_log_memory_only(),
         yaml: mihomo_yaml::serialize(&plan.config).context("failed to serialize service runtime config")?,
         assets: plan
             .assets

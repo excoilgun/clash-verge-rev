@@ -17,7 +17,7 @@ import { useClashLog } from '@/hooks/use-clash-log'
 import { useDisplayedMixedPort } from '@/hooks/use-displayed-mixed-port'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
-import { invoke_uwp_tool, setDnsOverride } from '@/services/cmds'
+import { getRuntimeConfig, invoke_uwp_tool, setDnsOverride } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import getSystem from '@/utils/get-system'
@@ -318,21 +318,39 @@ const SettingClash = ({ onError }: Props) => {
           value={logLevel === 'warn' ? 'warning' : (logLevel ?? 'info')}
           onCatch={onError}
           onFormat={(e: any) => e.target.value}
-          onChange={(e) => onChangeData({ 'log-level': e })}
-          onGuard={(e) => {
-            setClashLog((pre) => ({
-              ...pre!,
-              logLevel: e.toUpperCase() as LogLevel,
-            }))
-            return patchClash({ 'log-level': e })
+          onGuard={async (level) => {
+            const updateLogLevel = (actual: string) => {
+              setClashLog((pre) => ({
+                ...pre!,
+                logLevel: (actual === 'info-memory'
+                  ? 'INFO'
+                  : actual === 'warn'
+                    ? 'WARNING'
+                    : actual.toUpperCase()) as LogLevel,
+              }))
+            }
+            try {
+              await patchClash({ 'log-level': level })
+              updateLogLevel(level)
+            } catch (error) {
+              const actual = await getRuntimeConfig().catch(() => null)
+              if (actual) {
+                await mutateClash(actual, false)
+                if (actual['log-level']) updateLogLevel(actual['log-level'])
+              }
+              throw error
+            }
           }}
         >
-          <Select size="small" sx={{ width: 100, '> div': { py: '7.5px' } }}>
+          <Select size="small" sx={{ minWidth: 100, '> div': { py: '7.5px' } }}>
             <MenuItem value="debug">
               {t('settings.sections.clash.form.options.logLevel.debug')}
             </MenuItem>
             <MenuItem value="info">
               {t('settings.sections.clash.form.options.logLevel.info')}
+            </MenuItem>
+            <MenuItem value="info-memory">
+              {t('settings.sections.clash.form.options.logLevel.infoMemory')}
             </MenuItem>
             <MenuItem value="warning">
               {t('settings.sections.clash.form.options.logLevel.warning')}

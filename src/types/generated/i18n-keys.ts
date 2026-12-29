@@ -528,6 +528,7 @@ export const translationKeys = [
   'settings.sections.clash.form.tooltips.openUwpTool',
   'settings.sections.clash.form.options.logLevel.debug',
   'settings.sections.clash.form.options.logLevel.info',
+  'settings.sections.clash.form.options.logLevel.infoMemory',
   'settings.sections.clash.form.options.logLevel.warning',
   'settings.sections.clash.form.options.logLevel.error',
   'settings.sections.clash.form.options.logLevel.silent',

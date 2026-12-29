@@ -148,6 +148,7 @@
           "logLevel": {
             "debug": "Hata Ayıklama",
             "info": "Bilgi",
+            "infoMemory": "Info (yalnızca bellek)",
             "warning": "Uyarı",
             "error": "Hata",
             "silent": "Sessiz"

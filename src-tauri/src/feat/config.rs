@@ -6,10 +6,18 @@ use tokio::sync::MutexGuard;
 
 pub async fn patch_clash(patch: &Mapping) -> Result<()> {
     let config_write = Config::try_lock_config_write()?;
+    let mut effects = super::effects::clash_effects(patch);
+    if let Some(level) = patch.get("log-level").and_then(serde_yaml_ng::Value::as_str) {
+        let memory_only = Config::clash().await.data_arc().core_log_memory_only();
+        if memory_only != (level == "info-memory") {
+            effects.before_commit.clear();
+            effects.before_commit.insert(super::effects::Effect::RestartCore);
+        }
+    }
     super::executor::apply(
         &config_write,
         super::executor::Patch::Clash(patch),
-        super::effects::clash_effects(patch),
+        effects,
     )
     .await
 }

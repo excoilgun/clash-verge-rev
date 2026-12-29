@@ -1410,6 +1410,7 @@ export interface TranslationResources {
                 debug: string
                 error: string
                 info: string
+                infoMemory: string
                 silent: string
                 warning: string
               }

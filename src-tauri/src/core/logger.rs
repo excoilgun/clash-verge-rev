@@ -28,6 +28,7 @@ async fn logger_config() -> Result<LoggerConfig> {
         max_count,
         log_dir: dirs::app_logs_dir()?,
         sidecar_log_dir: dirs::sidecar_log_dir()?,
+        core_log_memory_only: crate::config::Config::clash().await.latest_arc().core_log_memory_only(),
     })
 }
 
@@ -51,6 +52,7 @@ pub async fn update_log_config(log_max_size: u64, log_max_count: usize) -> Resul
             directory: String::new(),
             max_log_size: log_max_size * 1024,
             max_log_files: log_max_count,
+            memory_only: crate::config::Config::clash().await.latest_arc().core_log_memory_only(),
         })
         .await
     {

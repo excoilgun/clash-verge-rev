@@ -202,6 +202,9 @@ impl CoreManager {
     #[tracing::instrument(skip_all, level = "info", fields(pid = tracing::field::Empty))]
     pub(super) async fn start_core_by_sidecar(&self) -> Result<()> {
         self.wait_for_sidecar_exit().await?;
+        Logger::global().prepare_sidecar_logging(
+            !Config::clash().await.latest_arc().core_log_memory_only(),
+        )?;
         let execution = clash_verge_service_ipc::execution::reserve_sidecar()
             .await
             .inspect_err(service::record_residual_service)
@@ -394,6 +397,9 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(config_file = %config_file.display()))]
     pub(super) async fn start_core_by_service_with_config(&self, config_file: &Path) -> Result<()> {
+        Logger::global().prepare_sidecar_logging(
+            !Config::clash().await.latest_arc().core_log_memory_only(),
+        )?;
         #[cfg(target_os = "windows")]
         {
             use crate::constants::timing;

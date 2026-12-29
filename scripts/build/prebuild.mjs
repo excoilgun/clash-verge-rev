@@ -2,6 +2,7 @@ import { execFileSync, execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 
@@ -521,36 +522,64 @@ async function resolveServiceBundle() {
     .split(/\r?\n/)
     .find((line) => line.trimStart().startsWith('clash_verge_service_ipc ='))
   const sourcePath = serviceDependency?.match(/\bpath\s*=\s*"([^"]+)"/)?.[1]
-  if (sourcePath) {
-    const manifest = path.resolve(cwd, 'src-tauri', sourcePath, 'Cargo.toml')
-    const targetDirectory = path.join(cwd, 'target', 'bundled-service')
-    execFileSync(
-      'cargo',
-      [
-        'build',
-        '--manifest-path',
-        manifest,
-        '--target-dir',
-        targetDirectory,
-        '--target',
-        SIDECAR_HOST,
-        '--release',
-        '--features',
-        'standalone,client',
-        '--bins',
-      ],
-      { stdio: 'inherit' },
-    )
-    await fsp.mkdir(SERVICE_DIR, { recursive: true })
-    for (const { sourceFile, targetPath } of files) {
-      await fsp.copyFile(
-        path.join(targetDirectory, SIDECAR_HOST, 'release', sourceFile),
-        targetPath,
+  const sourceGit = serviceDependency?.match(/\bgit\s*=\s*"([^"]+)"/)?.[1]
+  const sourceRev = serviceDependency?.match(/\brev\s*=\s*"([a-f0-9]{40})"/)?.[1]
+  if (sourcePath || (sourceGit && sourceRev)) {
+    let checkoutDirectory
+    try {
+      const manifest = sourcePath
+        ? path.resolve(cwd, 'src-tauri', sourcePath, 'Cargo.toml')
+        : await (async () => {
+            checkoutDirectory = await fsp.mkdtemp(path.join(os.tmpdir(), 'verge-service-source-'))
+            execFileSync('git', ['init', checkoutDirectory], { stdio: 'inherit' })
+            execFileSync(
+              'git',
+              ['-C', checkoutDirectory, 'fetch', '--depth=1', sourceGit, sourceRev],
+              { stdio: 'inherit' },
+            )
+            execFileSync(
+              'git',
+              ['-C', checkoutDirectory, 'checkout', '--detach', sourceRev],
+              { stdio: 'inherit' },
+            )
+            return path.join(checkoutDirectory, 'Cargo.toml')
+          })()
+      const targetDirectory = path.join(cwd, 'target', 'bundled-service')
+      execFileSync(
+        'cargo',
+        [
+          'build',
+          '--locked',
+          '--manifest-path',
+          manifest,
+          '--target-dir',
+          targetDirectory,
+          '--target',
+          SIDECAR_HOST,
+          '--release',
+          '--features',
+          'standalone,client',
+          '--bins',
+        ],
+        { stdio: 'inherit' },
       )
-      if (platform !== 'win32') await fsp.chmod(targetPath, 0o755)
-      await updateHashCache(targetPath)
+      await fsp.mkdir(SERVICE_DIR, { recursive: true })
+      for (const { sourceFile, targetPath } of files) {
+        await fsp.copyFile(
+          path.join(targetDirectory, SIDECAR_HOST, 'release', sourceFile),
+          targetPath,
+        )
+        if (platform !== 'win32') await fsp.chmod(targetPath, 0o755)
+        await updateHashCache(targetPath)
+      }
+    } finally {
+      if (checkoutDirectory)
+        await fsp.rm(checkoutDirectory, { recursive: true, force: true })
     }
     return
+  }
+  if (serviceDependency && /\brev\s*=/.test(serviceDependency)) {
+    throw new Error('Service dependency rev must be a full Git commit hash')
   }
   const { archiveFile, downloadURL } = resolveServiceRelease(
     cargoManifest,
