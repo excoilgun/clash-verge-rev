@@ -24,6 +24,14 @@ pub async fn patch_clash(patch: &Mapping) -> Result<()> {
 
 /// TUN patches do not always produce a Run State transition, so reconciliation is explicit.
 pub async fn patch_verge(patch: &IVerge, not_save_file: bool) -> Result<()> {
+    if crate::utils::dirs::is_portable() {
+        anyhow::ensure!(patch.enable_auto_launch != Some(true), "Portable mode does not register autostart");
+        anyhow::ensure!(patch.auto_check_update != Some(true), "Portable mode uses manual ZIP replacement for updates");
+        anyhow::ensure!(
+            patch.enable_tun_mode != Some(true) || crate::core::runstate::RUN_STATE.state().is_admin,
+            "Portable mode requires administrator privileges to use TUN; it does not install the Service"
+        );
+    }
     apply_verge_patch(patch, not_save_file).await?;
     if patch.enable_tun_mode.is_some() {
         super::reconcile_tun_availability().await;

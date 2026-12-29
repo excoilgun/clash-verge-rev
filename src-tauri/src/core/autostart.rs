@@ -5,6 +5,10 @@ use clash_verge_logging::{Type, logging};
 pub async fn update_launch() -> Result<()> {
     let enable_auto_launch = { Config::verge().await.latest_arc().enable_auto_launch };
     let is_enable = enable_auto_launch.unwrap_or(false);
+    if crate::utils::dirs::is_portable() {
+        anyhow::ensure!(!is_enable, "Portable mode does not register autostart");
+        return Ok(());
+    }
     logging!(info, Type::System, "Setting auto-launch enabled state to: {is_enable}");
 
     let app_handle = Handle::app_handle();

@@ -289,7 +289,14 @@ impl Drop for TempBackup {
 pub async fn create_backup() -> Result<(String, TempBackup), Error> {
     let now = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
     let zip_file_name: String = format!("{OS}-backup-{now}.zip").into();
-    let zip_path = temp_dir().join(format!("{}-{zip_file_name}", nanoid::nanoid!()));
+    let scratch = if let Some(directory) = dirs::portable_data_dir() {
+        let directory = directory.join("tmp");
+        fs::create_dir_all(&directory).await?;
+        directory
+    } else {
+        temp_dir()
+    };
+    let zip_path = scratch.join(format!("{}-{zip_file_name}", nanoid::nanoid!()));
 
     let (mut archive, mut temp) = AsyncHandler::spawn_blocking(move || {
         let file = std::fs::File::create_new(&zip_path)?;

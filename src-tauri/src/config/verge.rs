@@ -318,7 +318,7 @@ impl IVerge {
     }
 
     pub async fn new() -> Self {
-        match dirs::verge_path() {
+        let mut config = match dirs::verge_path() {
             Ok(path) => match help::read_yaml::<Self>(&path).await {
                 Ok(mut config) => {
                     if let Some(start_page) = config.start_page.clone()
@@ -337,7 +337,12 @@ impl IVerge {
                 logging!(error, Type::Config, "failed to get verge config path: {err:#}");
                 Self::template()
             }
+        };
+        if dirs::is_portable() {
+            config.enable_auto_launch = Some(false);
+            config.auto_check_update = Some(false);
         }
+        config
     }
 
     pub fn template() -> Self {
@@ -391,7 +396,7 @@ impl IVerge {
             proxy_guard_duration: Some(30),
             auto_close_connection: Some(true),
             auto_switch_selector_group: Some(true),
-            auto_check_update: Some(true),
+            auto_check_update: Some(!dirs::is_portable()),
             enable_builtin_enhanced: Some(true),
             auto_log_clean: Some(2),
             enable_auto_backup_schedule: Some(false),

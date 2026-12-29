@@ -543,6 +543,9 @@ pub async fn init_resources() -> Result<()> {
 
 #[cfg(target_os = "windows")]
 pub fn init_scheme() -> Result<()> {
+    if dirs::is_portable() {
+        return Ok(());
+    }
     use tauri::utils::platform::current_exe;
     use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 

@@ -593,6 +593,7 @@ pub async fn ensure_approved_core(core_path: &Path) -> Result<()> {
 }
 
 pub(crate) fn run_privileged_service_action(action: PendingAction) -> Result<()> {
+    anyhow::ensure!(!dirs::is_portable(), "Portable mode cannot modify the Service");
     let (operation, label): (fn() -> Result<()>, &'static str) = match action {
         PendingAction::Install => (install_service, "install service"),
         PendingAction::Uninstall => (uninstall_service, "uninstall service"),

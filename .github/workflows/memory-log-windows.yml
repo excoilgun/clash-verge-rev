@@ -1,9 +1,9 @@
-name: Memory-only core logs Windows build
+name: Portable memory-only core logs Windows build
 
 on:
   push:
     branches:
-      - feature/memory-only-core-logs
+      - feature/portable-memory-logs
   workflow_dispatch:
 
 permissions:
@@ -63,26 +63,68 @@ jobs:
       - name: Prepare platform resources
         run: pnpm run prebuild x86_64-pc-windows-msvc
 
-      - name: Build unsigned Windows installer
+      - name: Build Windows executable without an installer
         shell: pwsh
-        run: |
-          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/unsigned-build.json"
-          pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis --config "$env:RUNNER_TEMP/unsigned-build.json"
+        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --no-bundle
 
-      - name: Record SHA-256
+      - name: Assemble portable directory
         shell: pwsh
         run: |
-          $files = Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*.exe'
-          if (!$files) { throw 'No installer was built' }
-          $files | ForEach-Object {
-            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower()
-            "$hash  $($_.Name)"
-          } | Set-Content -Encoding utf8 target/x86_64-pc-windows-msvc/release/bundle/nsis/SHA256SUMS.txt
+          $portable = Join-Path $env:RUNNER_TEMP "Clash-Verge-Portable"
+          New-Item -ItemType Directory $portable -Force | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/clash-verge.exe (Join-Path $portable 'clash-verge.exe')
+          Copy-Item src-tauri/sidecar/verge-mihomo-x86_64-pc-windows-msvc.exe (Join-Path $portable 'verge-mihomo.exe')
+          Copy-Item src-tauri/resources (Join-Path $portable 'resources') -Recurse
+          Get-ChildItem (Join-Path $portable 'resources') -Filter 'clash-verge-service*.exe' -File | Remove-Item
+          Copy-Item LICENSE $portable
+          Copy-Item docs/PORTABLE-WINDOWS.md $portable
+          New-Item -ItemType File (Join-Path $portable '.portable') -Force | Out-Null
+
+      - name: Verify portable path and Sidecar startup
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:RUNNER_TEMP "Clash-Verge-Portable"
+          $smoke = Join-Path $env:RUNNER_TEMP "portable-smoke"
+          Copy-Item $portable $smoke -Recurse
+          $roaming = Join-Path $env:APPDATA 'io.github.clash-verge-rev.clash-verge-rev'
+          $local = Join-Path $env:LOCALAPPDATA 'io.github.clash-verge-rev.clash-verge-rev'
+          if ((Test-Path $roaming) -or (Test-Path $local)) { throw 'Smoke runner is not a clean profile' }
+          $app = Start-Process (Join-Path $smoke 'clash-verge.exe') -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(75)
+            do {
+              Start-Sleep -Seconds 2
+              $core = Get-Process verge-mihomo -ErrorAction SilentlyContinue
+              $data = Join-Path $smoke 'data'
+              $ready = (Test-Path (Join-Path $data 'config.yaml')) -and (Test-Path (Join-Path $data 'verge.yaml')) -and (Test-Path (Join-Path $data 'profiles.yaml')) -and (Test-Path (Join-Path $data 'webview')) -and $core
+            } while ((!$ready) -and ((Get-Date) -lt $deadline) -and (!$app.HasExited))
+            if (!$ready) {
+              Get-ChildItem $data -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+              Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 20 }
+              throw 'Portable application did not initialize the in-folder data and Sidecar'
+            }
+            if ((Test-Path $roaming) -or (Test-Path $local)) { throw 'Portable mode created a non-portable app data directory' }
+            if (Get-Process clash-verge-service -ErrorAction SilentlyContinue) { throw 'Portable mode spawned Service' }
+            Write-Output 'Portable data, WebView2 and Sidecar startup verified.'
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id -Force }
+          }
+
+      - name: Package and record SHA-256
+        shell: pwsh
+        run: |
+          $portable = Join-Path $env:RUNNER_TEMP "Clash-Verge-Portable"
+          $zip = Join-Path $env:RUNNER_TEMP "Clash-Verge-Portable-Windows-x64.zip"
+          # Compress-Archive can omit hidden files. Use .NET to preserve the .portable marker.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($portable, $zip)
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          "$hash  Clash-Verge-Portable-Windows-x64.zip" | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/SHA256SUMS.txt"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: clash-verge-memory-only-windows-x64
+          name: clash-verge-portable-windows-x64
           path: |
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/SHA256SUMS.txt
+            ${{ runner.temp }}/Clash-Verge-Portable-Windows-x64.zip
+            ${{ runner.temp }}/SHA256SUMS.txt
           if-no-files-found: error

@@ -23,6 +23,9 @@ pub struct RealEnv;
 
 impl RunStateEnv for RealEnv {
     async fn probe_service_version(&self) -> Result<ServiceVersionReply> {
+        if crate::utils::dirs::is_portable() {
+            anyhow::bail!("Portable mode does not use the Service");
+        }
         #[cfg(windows)]
         if let Some(reason) = tokio::task::spawn_blocking(crate::core::service::service_stop_reason)
             .await
@@ -62,6 +65,9 @@ impl RunStateEnv for RealEnv {
     }
 
     async fn trusted_install_evidence(&self) -> Result<bool> {
+        if crate::utils::dirs::is_portable() {
+            return Ok(false);
+        }
         let registered = tokio::task::spawn_blocking(crate::core::service::trusted_service_evidence)
             .await
             .context("service registration probe did not finish")??;

@@ -828,6 +828,9 @@ impl CoreManager {
     }
 
     async fn prepare_startup(&self) -> StartupDecision {
+        if crate::utils::dirs::is_portable() {
+            return StartupDecision::Sidecar;
+        }
         #[cfg(target_os = "windows")]
         self.wait_for_service_if_needed().await;
 

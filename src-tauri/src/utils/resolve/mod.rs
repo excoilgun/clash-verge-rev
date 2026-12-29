@@ -153,6 +153,9 @@ async fn init_auto_backup() {
 }
 
 fn init_silent_updater() {
+    if crate::utils::dirs::is_portable() {
+        return;
+    }
     use crate::core::SilentUpdater;
     use crate::core::handle::Handle;
 
@@ -194,6 +197,12 @@ async fn init_verge_config_before_window() -> bool {
 }
 
 async fn init_service_manager() {
+    if crate::utils::dirs::is_portable() {
+        use crate::core::runstate::{RUN_STATE, ServiceHealth};
+        RUN_STATE.observe(ServiceHealth::NotInstalled);
+        RUN_STATE.accept_sidecar();
+        return;
+    }
     clash_verge_service_ipc::set_config(Some(ServiceManager::config())).await;
 
     SERVICE_MANAGER.detect_startup_status().await;

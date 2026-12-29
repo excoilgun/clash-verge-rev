@@ -47,14 +47,6 @@ mod app_init {
         let mut builder = builder
             .plugin(tauri_plugin_clash_verge_sysinfo::init())
             .plugin(tauri_plugin_notification::init())
-            .plugin(
-                tauri_plugin_updater::Builder::new()
-                    .default_version_comparator(|current, release| {
-                        release.version > current
-                            || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
-                    })
-                    .build(),
-            )
             .plugin(tauri_plugin_clipboard_manager::init())
             .plugin(tauri_plugin_global_shortcut::Builder::new().build())
             .plugin(tauri_plugin_fs::init())
@@ -70,6 +62,17 @@ mod app_init {
                     .build(),
             );
 
+        if !utils::dirs::is_portable() {
+            builder = builder.plugin(
+                tauri_plugin_updater::Builder::new()
+                    .default_version_comparator(|current, release| {
+                        release.version > current
+                            || core::updater::is_build_to_stable(&current.to_string(), &release.version.to_string())
+                    })
+                    .build(),
+            );
+        }
+
         #[cfg(all(debug_assertions, not(feature = "tokio-trace"), feature = "tauri-dev"))]
         {
             builder = builder.plugin(tauri_plugin_devtools::init());
@@ -78,6 +81,9 @@ mod app_init {
     }
 
     pub fn setup_deep_links(app: &tauri::App) {
+        if utils::dirs::is_portable() {
+            return;
+        }
         #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
         {
             logging!(debug, Type::Setup, "注册深层链接...");
@@ -95,6 +101,9 @@ mod app_init {
     }
 
     pub fn setup_autostart(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+        if utils::dirs::is_portable() {
+            return Ok(());
+        }
         #[cfg(target_os = "macos")]
         let mut auto_start_plugin_builder = tauri_plugin_autostart::Builder::new();
         #[cfg(not(target_os = "macos"))]
@@ -111,6 +120,9 @@ mod app_init {
     }
 
     pub fn setup_window_state(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+        if utils::dirs::is_portable() {
+            return Ok(());
+        }
         logging!(debug, Type::Setup, "初始化窗口状态管理...");
         let window_state_plugin = tauri_plugin_window_state::Builder::new()
             .with_filename(files::WINDOW_STATE)
@@ -390,6 +402,10 @@ pub fn run() -> std::process::ExitCode {
         }
         #[allow(unused_variables)]
         tauri::RunEvent::ExitRequested { api, code, .. } => {
+            #[cfg(windows)]
+            if let Some(window) = crate::utils::window_manager::WindowManager::get_main_window() {
+                crate::utils::resolve::window::save_portable_window_state(&window);
+            }
             if core::lightweight::is_in_lightweight_mode() && !handle::Handle::global().is_exiting() {
                 api.prevent_exit();
             } else if code.is_none() {
@@ -403,6 +419,10 @@ pub fn run() -> std::process::ExitCode {
         }
         tauri::RunEvent::WindowEvent { label, event, .. } if label == "main" => match event {
             tauri::WindowEvent::CloseRequested { .. } => {
+                #[cfg(windows)]
+                if let Some(window) = crate::utils::window_manager::WindowManager::get_main_window() {
+                    crate::utils::resolve::window::save_portable_window_state(&window);
+                }
                 event_handlers::handle_window_close(&event);
             }
             tauri::WindowEvent::Focused(focused) => {

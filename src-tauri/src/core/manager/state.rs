@@ -397,6 +397,7 @@ impl CoreManager {
 
     #[tracing::instrument(skip_all, level = "info", fields(config_file = %config_file.display()))]
     pub(super) async fn start_core_by_service_with_config(&self, config_file: &Path) -> Result<()> {
+        anyhow::ensure!(!dirs::is_portable(), "Portable mode cannot start the Service");
         Logger::global().prepare_sidecar_logging(
             !Config::clash().await.latest_arc().core_log_memory_only(),
         )?;

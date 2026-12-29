@@ -273,6 +273,8 @@ impl WindowManager {
 
     pub fn destroy_main_window() -> WindowOperationResult {
         if let Some(window) = Self::get_main_window() {
+            #[cfg(windows)]
+            crate::utils::resolve::window::save_portable_window_state(&window);
             let _ = window.destroy();
             logging!(info, Type::Window, "窗口已摧毁");
             #[cfg(target_os = "macos")]

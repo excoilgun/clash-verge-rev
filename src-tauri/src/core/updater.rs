@@ -299,6 +299,7 @@ impl SilentUpdater {
         version: &str,
         on_event: impl Fn(DownloadEvent) + Sync,
     ) -> Result<InstallUpdateOutcome> {
+        anyhow::ensure!(!crate::utils::dirs::is_portable(), "Portable mode uses manual ZIP replacement for updates");
         let guard = self
             .install_lock
             .try_lock()

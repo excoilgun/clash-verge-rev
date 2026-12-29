@@ -24,8 +24,34 @@ pub static PROFILE_YAML: &str = "profiles.yaml";
 /// Marks that the one-shot raise of too-short auto-update intervals has already run.
 pub static UPDATE_INTERVAL_MIGRATED: &str = ".update-interval-migrated";
 
+#[cfg(any(windows, test))]
+fn portable_data_dir_for(executable: &Path) -> Option<PathBuf> {
+    let directory = executable.parent()?;
+    directory.join(".portable").is_file().then(|| directory.join("data"))
+}
+
+#[cfg(windows)]
+pub fn portable_data_dir() -> Option<PathBuf> {
+    static DIRECTORY: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIRECTORY
+        .get_or_init(|| std::env::current_exe().ok().and_then(|exe| portable_data_dir_for(&exe)))
+        .clone()
+}
+
+#[cfg(not(windows))]
+pub fn portable_data_dir() -> Option<PathBuf> {
+    None
+}
+
+pub fn is_portable() -> bool {
+    portable_data_dir().is_some()
+}
+
 /// Uses the same platform data resolver as Tauri, including before its handle exists.
 pub fn app_home_dir() -> Result<PathBuf> {
+    if let Some(directory) = portable_data_dir() {
+        return Ok(directory);
+    }
     ::dirs::data_dir()
         .map(|root| root.join(APP_ID))
         .ok_or_else(|| anyhow::anyhow!("Failed to get the app home directory"))
@@ -83,6 +109,8 @@ pub fn clash_core_path(core: &str) -> Result<PathBuf> {
     let name = format!("{core}{}", std::env::consts::EXE_SUFFIX);
     if core == crate::config::IVerge::BUNDLED_CLASH_CORE {
         Ok(tauri::utils::platform::external_bin_dir()?.join(name))
+    } else if let Some(directory) = portable_data_dir() {
+        Ok(directory.with_file_name("cores").join(name))
     } else {
         ::dirs::data_dir()
             .map(|root| root.join(format!("{APP_ID}-cores")).join(name))
@@ -386,5 +414,22 @@ mod windows_pipe_name_tests {
             sidecar_pipe_name(&identity, true),
             format!(r"\\.\pipe\verge-mihomo-sidecar-dev-{owner_key}")
         );
+    }
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::portable_data_dir_for;
+
+    #[test]
+    fn portable_marker_resolves_relative_to_executable_not_working_directory() -> anyhow::Result<()> {
+        let directory = std::env::temp_dir().join(format!("verge-portable-path-{}", std::process::id()));
+        std::fs::create_dir_all(&directory)?;
+        let executable = directory.join("Clash Verge.exe");
+        assert!(portable_data_dir_for(&executable).is_none());
+        std::fs::write(directory.join(".portable"), "")?;
+        assert_eq!(portable_data_dir_for(&executable), Some(directory.join("data")));
+        std::fs::remove_dir_all(directory)?;
+        Ok(())
     }
 }

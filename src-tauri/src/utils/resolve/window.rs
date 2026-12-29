@@ -95,6 +95,11 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
             logging_error!(Type::Window, window.set_focus());
         });
 
+    #[cfg(windows)]
+    if let Some(directory) = crate::utils::dirs::portable_data_dir() {
+        builder = builder.data_directory(directory.join("webview")).title("Clash Verge (Portable)");
+    }
+
     if let Some(theme) = resolved_theme {
         builder = builder.theme(Some(theme));
     }
@@ -104,6 +109,8 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
     match builder.build() {
         Ok(window) => {
             logging_error!(Type::Window, window.set_background_color(Some(background_color)));
+            #[cfg(windows)]
+            restore_portable_window_state(&window);
             restore_default_size_if_needed(&window);
             // A new page supersedes any reload marker left by the old window.
             #[cfg(target_os = "macos")]
@@ -177,5 +184,82 @@ pub fn reload_main_window_if_needed() {
     logging!(info, Type::Window, "渲染进程曾被系统终止，窗口聚焦后重载页面");
     if let Err(e) = window.reload() {
         logging!(warn, Type::Window, "重载页面失败: {e}");
+    }
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize, serde::Serialize)]
+struct PortableWindowState {
+    width: f64,
+    height: f64,
+    x: i32,
+    y: i32,
+    maximized: bool,
+}
+
+#[cfg(windows)]
+fn portable_window_state_path() -> Option<std::path::PathBuf> {
+    Some(crate::utils::dirs::portable_data_dir()?.join(crate::constants::files::WINDOW_STATE))
+}
+
+#[cfg(windows)]
+fn read_portable_window_state(path: &std::path::Path) -> Option<PortableWindowState> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+#[cfg(windows)]
+fn restore_portable_window_state(window: &WebviewWindow) {
+    let Some(state) = portable_window_state_path().and_then(|path| read_portable_window_state(&path)) else {
+        return;
+    };
+    if (MINIMAL_WIDTH..=8192.0).contains(&state.width) && (MINIMAL_HEIGHT..=8192.0).contains(&state.height) {
+        let _ = window.set_size(tauri::LogicalSize::new(state.width, state.height));
+    }
+    if window.available_monitors().is_ok_and(|monitors| monitors.iter().any(|monitor| {
+        let origin = monitor.position();
+        let size = monitor.size();
+        let x = i64::from(state.x);
+        let y = i64::from(state.y);
+        x >= i64::from(origin.x) && x < i64::from(origin.x) + i64::from(size.width)
+            && y >= i64::from(origin.y) && y < i64::from(origin.y) + i64::from(size.height)
+    })) {
+        let _ = window.set_position(tauri::PhysicalPosition::new(state.x, state.y));
+    }
+    if state.maximized {
+        let _ = window.maximize();
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn save_portable_window_state(window: &WebviewWindow) {
+    let Some(path) = portable_window_state_path() else { return };
+    if window.is_minimized().unwrap_or(true) {
+        return;
+    }
+    let Ok(maximized) = window.is_maximized() else { return };
+    let state = if maximized {
+        let position = window.outer_position().ok();
+        let mut previous = read_portable_window_state(&path).unwrap_or(PortableWindowState {
+            width: DEFAULT_WIDTH,
+            height: DEFAULT_HEIGHT,
+            x: position.as_ref().map_or(0, |position| position.x),
+            y: position.as_ref().map_or(0, |position| position.y),
+            maximized: true,
+        });
+        previous.maximized = true;
+        previous
+    } else {
+        let (Ok(size), Ok(position), Ok(scale)) =
+            (window.inner_size(), window.outer_position(), window.scale_factor()) else { return };
+        PortableWindowState {
+            width: f64::from(size.width) / scale,
+            height: f64::from(size.height) / scale,
+            x: position.x,
+            y: position.y,
+            maximized: false,
+        }
+    };
+    if let Ok(payload) = serde_json::to_vec_pretty(&state) {
+        logging_error!(Type::Window, std::fs::write(path, payload));
     }
 }
