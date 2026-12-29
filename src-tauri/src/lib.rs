@@ -359,6 +359,15 @@ pub fn run() -> std::process::ExitCode {
     let context = tauri::test::mock_context(tauri::test::noop_assets());
     #[cfg(not(feature = "headless"))]
     let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let context = {
+        let mut context = context;
+        if let Some(directory) = utils::dirs::portable_data_dir() {
+            context.config_mut().app.app_directories_override =
+                Some(tauri::utils::config::AppDirectoriesOverride::Root(directory));
+        }
+        context
+    };
     let app = builder.build(context).unwrap_or_else(|e| {
         logging!(error, Type::Setup, "Failed to build Tauri application: {}", e);
         std::process::exit(1);

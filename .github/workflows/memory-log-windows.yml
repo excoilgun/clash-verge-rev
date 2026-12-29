@@ -103,7 +103,15 @@ jobs:
               Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 20 }
               throw 'Portable application did not initialize the in-folder data and Sidecar'
             }
-            if ((Test-Path $roaming) -or (Test-Path $local)) { throw 'Portable mode created a non-portable app data directory' }
+            $unexpected = @($roaming, $local, "$roaming-cores", "$local-cores") | Where-Object { Test-Path -LiteralPath $_ }
+            if ($unexpected) {
+              foreach ($directory in $unexpected) {
+                Write-Output "Unexpected app directory: $directory"
+                Get-ChildItem -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 100 FullName, Length
+              }
+              Get-ChildItem (Join-Path $data 'logs') -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Content $_.FullName -Tail 30 }
+              throw 'Portable mode created a non-portable app data directory'
+            }
             if (Get-Process clash-verge-service -ErrorAction SilentlyContinue) { throw 'Portable mode spawned Service' }
             Write-Output 'Portable data, WebView2 and Sidecar startup verified.'
           } finally {
